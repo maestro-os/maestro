@@ -45,7 +45,6 @@ pub mod tty;
 use crate::{
 	device::{
 		fb::Framebuffer,
-		manager::DeviceManager,
 		storage::{PartitionOps, partition::Partition},
 	},
 	file,

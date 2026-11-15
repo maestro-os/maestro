@@ -31,10 +31,9 @@
 use crate::{
 	arch::{
 		x86,
-		x86::io::{inl, outl},
+		x86::io::{inb, inl, outb, outl},
 	},
 	device::{
-		DeviceManager,
 		bar::{Bar, BarType},
 		manager,
 		manager::PhysicalDevice,
@@ -48,12 +47,7 @@ use core::{
 	mem::size_of,
 	num::{NonZero, NonZeroU16, NonZeroUsize},
 };
-use utils::{
-	collections::vec::Vec,
-	errno,
-	errno::{CollectResult, EResult},
-	limits::PAGE_SIZE,
-};
+use utils::{collections::vec::Vec, errno, errno::EResult, limits::PAGE_SIZE};
 
 /// The port used to specify the configuration address.
 const CONFIG_ADDRESS_PORT: u16 = 0xcf8;
@@ -106,9 +100,11 @@ pub const CLASS_CO_PROCESSOR: u16 = 0x40;
 pub const CLASS_UNASSIGNED: u16 = 0xff;
 
 /// Device capability ID: Message Signaled Interrupt
-pub static CAP_MSI: u8 = 0x5;
+pub const CAP_MSI: u8 = 0x5;
+/// Device capability ID: Vendor-specific
+pub const CAP_VNDR: u8 = 0x09;
 /// Device capability ID: Message Signaled Interrupt X
-pub static CAP_MSI_X: u8 = 0x11;
+pub const CAP_MSI_X: u8 = 0x11;
 
 /// Returns the address of a PCI register
 fn reg_addr(bus: u8, device: u8, func: u8, reg_off: u8) -> u32 {
@@ -119,9 +115,31 @@ fn reg_addr(bus: u8, device: u8, func: u8, reg_off: u8) -> u32 {
 		| 0x80000000
 }
 
+/// Reads 8 bits from the PCI configuration space of the device specified by `bus`, `device` and
+/// `func`, at the **byte** offset `off`.
+pub fn read_byte(bus: u8, device: u8, func: u8, off: u8) -> u8 {
+	// Select the aligned 32-bit register containing the byte
+	let addr = reg_addr(bus, device, func, off / 4);
+	unsafe {
+		outl(CONFIG_ADDRESS_PORT, addr);
+		inb(CONFIG_DATA_PORT + (off & 3) as u16)
+	}
+}
+
+/// Writes 8 bits from `value` into the PCI configuration space of the device specified by `bus`,
+/// `device` and `func`, at the **byte** offset `off`.
+pub fn write_byte(bus: u8, device: u8, func: u8, off: u8, value: u8) {
+	// Select the aligned 32-bit register containing the byte
+	let addr = reg_addr(bus, device, func, off / 4);
+	unsafe {
+		outl(CONFIG_ADDRESS_PORT, addr);
+		outb(CONFIG_DATA_PORT + (off & 3) as u16, value);
+	}
+}
+
 /// Reads 32 bits from the PCI register specified by `bus`, `device`, `func` and
 /// `reg_off`.
-fn read_long(bus: u8, device: u8, func: u8, reg_off: u8) -> u32 {
+pub fn read_long(bus: u8, device: u8, func: u8, reg_off: u8) -> u32 {
 	let addr = reg_addr(bus, device, func, reg_off);
 	unsafe {
 		outl(CONFIG_ADDRESS_PORT, addr);
@@ -131,7 +149,7 @@ fn read_long(bus: u8, device: u8, func: u8, reg_off: u8) -> u32 {
 
 /// Writes 32 bits from `value` into the PCI register specified by `bus`,
 /// `device`, `func` and `reg_off`.
-fn write_long(bus: u8, device: u8, func: u8, reg_off: u8, value: u32) {
+pub fn write_long(bus: u8, device: u8, func: u8, reg_off: u8, value: u32) {
 	let addr = reg_addr(bus, device, func, reg_off);
 	unsafe {
 		outl(CONFIG_ADDRESS_PORT, addr);
@@ -147,7 +165,7 @@ fn write_long(bus: u8, device: u8, func: u8, reg_off: u8, value: u32) {
 /// - `func` is the function number.
 /// - `off` is the register offset.
 /// - `buf` is the data buffer to write to.
-fn read_data(bus: u8, device: u8, func: u8, off: usize, buf: &mut [u32]) {
+pub fn read_data(bus: u8, device: u8, func: u8, off: usize, buf: &mut [u32]) {
 	let end = min(off + buf.len(), 0x12);
 	for (buf_off, reg_off) in (off..end).enumerate() {
 		buf[buf_off] = read_long(bus, device, func, reg_off as _);
@@ -162,7 +180,7 @@ fn read_data(bus: u8, device: u8, func: u8, off: usize, buf: &mut [u32]) {
 /// - `func` is the function number.
 /// - `off` is the register offset.
 /// - `buf` is the data buffer to read from.
-fn write_data(bus: u8, device: u8, func: u8, off: usize, buf: &[u32]) {
+pub fn write_data(bus: u8, device: u8, func: u8, off: usize, buf: &[u32]) {
 	let end = min(off + buf.len(), 16);
 	for (buf_off, reg_off) in (off..end).enumerate() {
 		write_long(bus, device, func, reg_off as _, buf[buf_off]);
@@ -172,8 +190,10 @@ fn write_data(bus: u8, device: u8, func: u8, off: usize, buf: &[u32]) {
 /// PCI device capability
 pub struct PciDevCap<'d> {
 	dev: &'d PciDev,
-	id: u8,
-	reg_off: u8,
+	/// Capability ID
+	pub id: u8,
+	/// PCI register offset
+	pub reg_off: u8,
 }
 
 #[repr(C)]
@@ -429,15 +449,15 @@ impl PciDev {
 		// Load BARs
 		let mut i = 0;
 		while i < dev.get_max_bars_count() {
+			let mut bit64 = false;
 			let bar = if let Some((bar, mmio)) = dev.load_bar(i)? {
-				if let Bar::MemorySpace {
-					type_: BarType::Bit64,
-					..
-				} = &bar
-				{
-					// Skip next BAR
-					i += 1;
-				}
+				bit64 = matches!(
+					bar,
+					Bar::MemorySpace {
+						type_: BarType::Bit64,
+						..
+					}
+				);
 				if let Some(mmio) = mmio {
 					dev.mmios.push(mmio)?;
 				}
@@ -447,6 +467,11 @@ impl PciDev {
 			};
 			dev.bars.push(bar)?;
 			i += 1;
+			if bit64 {
+				// Skip next BAR, as it is the upper half of the current one
+				dev.bars.push(None)?;
+				i += 1;
+			}
 		}
 		Ok(dev)
 	}
@@ -656,100 +681,57 @@ impl PhysicalDevice for PciDev {
 	}
 }
 
-/// This manager handles every device connected to the PCI bus.
+/// (Re)scans for PCI devices and registers them on the manager.
 ///
-/// Since the PCI bus is not a hotplug bus, calling `on_unplug` on this structure has no effect.
-pub struct PciManager {
-	/// The list of PCI devices.
-	devices: Vec<PciDev>,
-}
-
-impl PciManager {
-	/// Creates a new instance.
-	#[allow(clippy::new_without_default)]
-	pub fn new() -> Self {
-		Self {
-			devices: Vec::new(),
-		}
-	}
-
-	/// Scans for PCI devices and registers them on the manager.
-	///
-	/// If the PCI has already been scanned, this function does nothing.
-	pub fn scan(&mut self) -> EResult<()> {
-		// Avoid calling `on_plug` twice for the same devices
-		if !self.devices.is_empty() {
-			return Ok(());
-		}
-
-		// Iterate buses
-		self.devices = (0..=255u8)
-			// Iterate devices on bus
-			.flat_map(|bus| (0..32u8).map(move |device| (bus, device)))
-			// If the device does not exist, ignore
-			.filter(|(bus, device)| {
-				let vendor_id = read_long(*bus, *device, 0, 0) & 0xffff;
-				vendor_id != 0xffff
-			})
+/// If the PCI has already been scanned, this function does nothing.
+pub fn scan() -> EResult<()> {
+	// Iterate buses
+	(0..=255u8)
+		// Iterate devices on bus
+		.flat_map(|bus| (0..32u8).map(move |device| (bus, device)))
+		// If the device does not exist, ignore
+		.filter(|(bus, device)| {
+			let vendor_id = read_long(*bus, *device, 0, 0) & 0xffff;
+			vendor_id != 0xffff
+		})
+		// Read device's PCI data
+		.flat_map(|(bus, device)| {
 			// Read device's PCI data
-			.flat_map(|(bus, device)| {
-				// Read device's PCI data
-				let mut data: [u32; 16] = [0; 16];
-				read_data(bus, device, 0, 0, &mut data);
+			let mut data: [u32; 16] = [0; 16];
+			read_data(bus, device, 0, 0, &mut data);
 
-				let header_type = ((data[3] >> 16) & 0xff) as u8;
-				let max_func_count = {
-					if header_type & 0x80 != 0 {
-						// Multi-function device
-						8u8
-					} else {
-						// Single-function device
-						1u8
-					}
-				};
+			let header_type = ((data[3] >> 16) & 0xff) as u8;
+			let max_func_count = {
+				if header_type & 0x80 != 0 {
+					// Multi-function device
+					8u8
+				} else {
+					// Single-function device
+					1u8
+				}
+			};
 
-				(0..max_func_count).map(move |func| (bus, device, func))
-			})
-			// If the function does not exist, ignore
-			.filter(|(bus, device, func)| {
-				let vendor_id = read_long(*bus, *device, *func, 0) & 0xffff;
-				vendor_id != 0xffff
-			})
-			// Iterate functions
-			.map(|(bus, device, func)| {
-				// Read function's PCI data
-				let mut data: [u32; 16] = [0; 16];
-				read_data(bus, device, func, 0, &mut data);
+			(0..max_func_count).map(move |func| (bus, device, func))
+		})
+		// If the function does not exist, ignore
+		.filter(|(bus, device, func)| {
+			let vendor_id = read_long(*bus, *device, *func, 0) & 0xffff;
+			vendor_id != 0xffff
+		})
+		// Iterate functions
+		.map(|(bus, device, func)| {
+			// Read function's PCI data
+			let mut data: [u32; 16] = [0; 16];
+			read_data(bus, device, func, 0, &mut data);
 
-				// Enable Memory space and I/O space for BARs
-				data[1] |= 0b11;
-				write_long(bus, device, func, 0x1, data[1]);
+			// Enable Memory space and I/O space for BARs
+			data[1] |= 0b11;
+			write_long(bus, device, func, 0x1, data[1]);
 
-				// Register the device
-				let dev = PciDev::new(bus, device, func, &data)?;
-				manager::on_plug(&dev)?;
-				Ok(dev)
-			})
-			.collect::<EResult<CollectResult<_>>>()?
-			.0?;
-		Ok(())
-	}
-
-	/// Returns the list of PCI devices.
-	///
-	/// If the PCI hasn't been scanned, the function returns an empty vector.
-	#[inline(always)]
-	pub fn get_devices(&self) -> &Vec<PciDev> {
-		&self.devices
-	}
-}
-
-impl DeviceManager for PciManager {
-	fn on_plug(&mut self, _dev: &dyn PhysicalDevice) -> EResult<()> {
-		Ok(())
-	}
-
-	fn on_unplug(&mut self, _dev: &dyn PhysicalDevice) -> EResult<()> {
-		Ok(())
-	}
+			// Register the device
+			let dev = PciDev::new(bus, device, func, &data)?;
+			manager::on_plug(&dev)?;
+			Ok(())
+		})
+		.collect::<EResult<()>>()
 }
