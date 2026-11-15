@@ -208,7 +208,7 @@ jobs:
         working-directory: kernel
         run: |
           cp default.build-config.toml build-config.toml
-          sed -i 's/builtin = \[\]/builtin = ["ps2", "e1000"]/' build-config.toml
+          sed -i 's/builtin = \[\]/builtin = ["ps2", "e1000", "virtio"]/' build-config.toml
       - name: Build
         working-directory: kernel
         run: cargo build --target arch/${{ matrix.arch }}/${{ matrix.arch }}.json --profile ${{ matrix.profile.name }}
@@ -217,6 +217,7 @@ jobs:
         run: |
           grep -ql '_builtin_ps2'   target/${{ matrix.arch }}/${{ matrix.profile.dir }}/build/maestro-*/out/builtin_modules.rs
           grep -ql '_builtin_e1000' target/${{ matrix.arch }}/${{ matrix.profile.dir }}/build/maestro-*/out/builtin_modules.rs
+          grep -ql '_builtin_virtio' target/${{ matrix.arch }}/${{ matrix.profile.dir }}/build/maestro-*/out/builtin_modules.rs
 
   builtin_smoke:
     name: Built-in Module Boot Smoke (${{ matrix.arch }})
@@ -272,7 +273,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mod: ["e1000", "ps2"]
+        mod: ["e1000", "ps2", "virtio"]
         arch: ["x86", "x86_64"]
         profile: ["debug", "release"]
     steps:
