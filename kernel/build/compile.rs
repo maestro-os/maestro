@@ -64,12 +64,16 @@ fn compile_vdso_impl(
 		"target/{}/{}/vdso-{arch_name}.so",
 		target.name, env.profile
 	));
-	let mut cmd = Command::new("ld.lld");
-	cmd.arg("-Tvdso/linker.ld")
+	let status = Command::new("ld.lld")
+		.arg("-Tvdso/linker.ld")
 		.arg("-shared")
 		.arg(obj_path)
 		.arg("-o")
-		.arg(&out_path);
+		.arg(&out_path)
+		.status()?;
+	if !status.success() {
+		exit(1);
+	}
 	Ok(out_path)
 }
 
