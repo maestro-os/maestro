@@ -20,15 +20,11 @@
 
 pub mod pci;
 
-use crate::device::manager;
 use utils::errno::EResult;
 
 /// Detects internal buses and registers them.
 pub fn detect() -> EResult<()> {
-	// PCI
-	let mut pci_manager = pci::PciManager::new();
-	pci_manager.scan()?;
-	manager::register(pci_manager)?;
+	pci::scan()?;
 	// TODO USB
 	Ok(())
 }
