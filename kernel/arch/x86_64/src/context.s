@@ -99,8 +99,8 @@ IRQ 14
 IRQ 15
 
 .macro STORE_REGS
-    push fs
-    push gs
+    # Reserve space for fs and gs
+    sub rsp, 16
     push r15
     push r14
     push r13
@@ -116,6 +116,11 @@ IRQ 15
     push rcx
     push rbx
     push rax
+    # rax is saved, so it can be clobbered
+    mov eax, fs
+    mov [rsp + 128], rax
+    mov eax, gs
+    mov [rsp + 120], rax
 .endm
 
 .macro LOAD_REGS
@@ -177,8 +182,8 @@ idt_ignore:
 init_ctx:
 	# Set user data segment
 	mov ax, 0x23
-	mov es, ax
-	mov ds, ax
+	mov es, eax
+	mov ds, eax
 	mov rsp, rdi
 	LOAD_REGS
 	add rsp, 16
@@ -230,6 +235,7 @@ LOAD_REGS
     sysretq
 
 idle_task:
+1:
     sti
     hlt
-    jmp idle_task
+    jmp 1b
