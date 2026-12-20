@@ -155,7 +155,10 @@ impl Config {
 		const FILE: &str = "build-config.toml";
 
 		println!("cargo:rerun-if-changed={FILE_DEFAULT}");
-		println!("cargo:rerun-if-changed={FILE}");
+		// Avoid rebuilding only because the file does not exist
+		if fs::exists(FILE)? {
+			println!("cargo:rerun-if-changed={FILE}");
+		}
 
 		let config_str = match fs::read_to_string(FILE) {
 			Ok(s) => s,
