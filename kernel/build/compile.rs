@@ -34,23 +34,24 @@ fn compile_vdso_impl(
 	let arch_name = compat_name.unwrap_or(target.name);
 	let src = PathBuf::from(format!("vdso/{arch_name}.s"));
 	println!("cargo:rerun-if-changed={}", src.display());
-	let out_path = env.manifest_dir.join(format!(
-		"target/{}/{}/vdso-{arch_name}.so",
+	// Compile
+	let obj_path = env.manifest_dir.join(format!(
+		"target/{}/{}/vdso-{arch_name}.o",
 		target.name, env.profile
 	));
 	let mut cmd = Command::new("clang");
-	cmd.arg("-Tvdso/linker.ld")
+	cmd.arg("-c")
 		.arg("-nostdlib")
 		.arg("-Wall")
 		.arg("-Wextra")
+		.arg("-Wno-unused-command-line-argument")
 		.arg("-Werror")
 		.arg("-fPIC")
 		.arg("-target")
 		.arg(&target.triplet)
-		.arg("-shared")
 		.arg(src)
 		.arg("-o")
-		.arg(&out_path);
+		.arg(&obj_path);
 	if compat_name.is_some() {
 		cmd.arg("-m32");
 	}
@@ -58,6 +59,17 @@ fn compile_vdso_impl(
 	if !status.success() {
 		exit(1);
 	}
+	// Link
+	let out_path = env.manifest_dir.join(format!(
+		"target/{}/{}/vdso-{arch_name}.so",
+		target.name, env.profile
+	));
+	let mut cmd = Command::new("ld.lld");
+	cmd.arg("-Tvdso/linker.ld")
+		.arg("-shared")
+		.arg(obj_path)
+		.arg("-o")
+		.arg(&out_path);
 	Ok(out_path)
 }
 

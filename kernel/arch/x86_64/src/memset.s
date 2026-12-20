@@ -6,7 +6,7 @@
 .type memset, @function
 
 memset:
-    movzb rax, sil
+    movzx eax, sil
     mov r8, 0x101010101010101
     imul rax, r8
 
