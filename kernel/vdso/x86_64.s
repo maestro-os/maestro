@@ -16,25 +16,36 @@
  * Maestro. If not, see <https://www.gnu.org/licenses/>.
  */
 
+/*
+ * NOTE: For now, the vDSO forwards everything towards system calls.
+ * Later optimization should use shared memory pages with the kernel to avoid this.
+ */
+
+.intel_syntax noprefix
+
 .section .text
 
 .global __vdso_clock_gettime
-.global __vdso_getcpu
 .global __vdso_gettimeofday
 .global __vdso_time
 
+.type __vdso_clock_gettime, @function
+.type __vdso_gettimeofday, @function
+.type __vdso_time, @function
+
+# int clock_gettime(clockid_t clockid, struct timespec *tp)
 __vdso_clock_gettime:
-	# TODO
-	ud2
+	mov eax, 228
+	syscall
+	ret
 
-__vdso_getcpu:
-    # TODO
-    ud2
-
+# int gettimeofday(struct timeval *tv, struct timezone *tz)
 __vdso_gettimeofday:
-	# TODO
+	# TODO implement the gettimeofday system call
 	ud2
 
+# time_t time(time_t *tloc)
 __vdso_time:
-	# TODO
-	ud2
+	mov eax, 201
+	syscall
+	ret

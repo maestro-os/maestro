@@ -16,36 +16,70 @@
  * Maestro. If not, see <https://www.gnu.org/licenses/>.
  */
 
+/*
+ * NOTE: For now, the vDSO forwards everything towards system calls.
+ * Later optimization should use shared memory pages with the kernel to avoid this.
+ */
+
+.intel_syntax noprefix
+
 .section .text
 
 .global __kernel_vsyscall
 .global __kernel_rt_sigreturn
 .global __kernel_sigreturn
 .global __vdso_clock_gettime
+.global __vdso_clock_gettime64
 .global __vdso_gettimeofday
 .global __vdso_time
 
+.type __vdso_clock_gettime, @function
+.type __vdso_clock_gettime64, @function
+.type __vdso_gettimeofday, @function
+.type __vdso_time, @function
+
 __kernel_vsyscall:
-	int $0x80
+	int 0x80
 	ret
 
 __kernel_sigreturn:
-	addl $4, %esp
-	movl $119, %eax
-	int $0x80
+	add esp, 4
+	mov eax, 119
+	int 0x80
 
 __kernel_rt_sigreturn:
-	movl $173, %eax
-	int $0x80
+	mov eax, 173
+	int 0x80
 
+# int clock_gettime(clockid_t clockid, struct timespec32 *tp)
 __vdso_clock_gettime:
-	# TODO
-	ud2
+	push ebx
+	mov ebx, [esp + 8]
+	mov ecx, [esp + 12]
+	mov eax, 265
+	int 0x80
+	pop ebx
+	ret
+
+# int clock_gettime64(clockid_t clockid, struct timespec64 *tp)
+__vdso_clock_gettime64:
+	push ebx
+	mov ebx, [esp + 8]
+	mov ecx, [esp + 12]
+	mov eax, 403
+	int 0x80
+	pop ebx
+	ret
 
 __vdso_gettimeofday:
-	# TODO
+	# TODO implement the gettimeofday system call
 	ud2
 
+# time_t time(time_t *tloc)
 __vdso_time:
-	# TODO
-	ud2
+	push ebx
+	mov ebx, [esp + 8]
+	mov eax, 13
+	int 0x80
+	pop ebx
+	ret
