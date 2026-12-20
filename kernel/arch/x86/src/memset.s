@@ -25,7 +25,7 @@ memset:
 	jbe 1f
 
 	mov [eax + 1], dx
-	mov [eax + ecx + -1-2], %dx
+	mov [eax + ecx + -1-2], dx
 	cmp ecx, 6
 	jbe 1f
 
@@ -33,7 +33,7 @@ memset:
 	mov dl, [esp + 8]
 	mov dh, [esp + 8]
 
-	mov [eax + 1+2], %edx
+	mov [eax + 1+2], edx
 	mov [eax + ecx + -1-2-4], edx
 	cmp ecx, 14
 	jbe 1f
