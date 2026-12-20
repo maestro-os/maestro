@@ -58,7 +58,7 @@ memset:
     ret
 
 2:
-	movzb eax, [esp + 8]
+	movzx eax, byte ptr [esp + 8]
 	mov [esp + 12], edi
 	imul eax, 0x1010101
 	mov edi, [esp + 4]

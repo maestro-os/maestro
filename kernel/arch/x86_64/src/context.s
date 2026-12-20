@@ -202,14 +202,14 @@ LOAD_REGS
 syscall:
     # Switch to kernelspace stack
     swapgs
-    mov [gs:0x8], rsp
-    mov rsp, [gs:0x0]
+    mov qword ptr gs:[0x8], rsp
+    mov rsp, qword ptr gs:[0x0]
 
     sti
 
     # Push artificial iret frame
     push 0x23
-    push [gs:0x8]
+    push qword ptr gs:[0x8]
     push r11
     push 0x2b
     push rcx
