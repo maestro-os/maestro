@@ -30,6 +30,8 @@ struct TargetFile {
 	/// The LLVM target triplet.
 	#[serde(rename = "llvm-target")]
 	llvm_target: String,
+	/// The linker command.
+	linker: String,
 }
 
 /// A build target.
@@ -38,6 +40,8 @@ pub struct Target<'s> {
 	pub name: &'s str,
 	/// The target triplet.
 	pub triplet: String,
+	/// The linker command.
+	pub linker: String,
 }
 
 impl<'s> Target<'s> {
@@ -49,6 +53,7 @@ impl<'s> Target<'s> {
 		Ok(Self {
 			name: &env.arch,
 			triplet: content.llvm_target,
+			linker: content.linker,
 		})
 	}
 

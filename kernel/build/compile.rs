@@ -60,17 +60,24 @@ fn compile_vdso_impl(
 		exit(1);
 	}
 	// Link
+	let emulation = match arch_name {
+		"x86" => "elf_i386",
+		"x86_64" => "elf_x86_64",
+		_ => unreachable!("unsupported vDSO architecture: {arch_name}"),
+	};
 	let out_path = env.manifest_dir.join(format!(
 		"target/{}/{}/vdso-{arch_name}.so",
 		target.name, env.profile
 	));
-	let status = Command::new("ld.lld")
+	let mut cmd = Command::new(&target.linker);
+	cmd.arg("-m")
+		.arg(emulation)
 		.arg("-Tvdso/linker.ld")
 		.arg("-shared")
 		.arg(obj_path)
 		.arg("-o")
-		.arg(&out_path)
-		.status()?;
+		.arg(&out_path);
+	let status = cmd.status()?;
 	if !status.success() {
 		exit(1);
 	}
